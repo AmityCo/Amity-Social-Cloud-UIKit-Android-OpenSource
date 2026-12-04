@@ -429,7 +429,7 @@ fun AmityPostDetailPage(
                         }
                     }
 
-                    if (showComments && post != null && !isNotMember && editingCommentId == null && AmityCoreClient.isSignedIn()) {
+                    if (showComments && post != null && !isNotMember && AmityCoreClient.isSignedIn()) {
                         AmityCommentComposerBar(
                             modifier = Modifier.offset(y = commentComposeBarBottomOffset),
                             componentScope = getComponentScope(),

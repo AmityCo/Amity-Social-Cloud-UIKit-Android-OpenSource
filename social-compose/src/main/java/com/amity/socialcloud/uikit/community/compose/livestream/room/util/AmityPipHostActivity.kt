@@ -1,8 +1,10 @@
 package com.amity.socialcloud.uikit.community.compose.livestream.room.util
 
+import android.app.ActivityManager
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
+import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +43,30 @@ abstract class AmityPipHostActivity : AppCompatActivity(), AmityRoomPipControlle
      * they show any content.
      */
     protected var currentPostId: String? = null
+
+    /**
+     * The task this player was opened from. Android 11 and older keep the player in its own
+     * task after the floating window is expanded, so closing it would show the home screen
+     * instead of the feed (PDT-6831).
+     */
+    private var originTaskId = -1
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        originTaskId = taskId
+    }
+
+    private fun returnToOriginTask() {
+        // Only for a full-screen close. Closing the floating window must not open the app.
+        if (originTaskId == -1 || taskId == originTaskId || isInPipMode) return
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        try {
+            val manager = getSystemService(ACTIVITY_SERVICE) as ActivityManager
+            manager.appTasks.firstOrNull { it.taskInfo.taskId == originTaskId }?.moveToFront()
+        } catch (e: Exception) {
+            // The opening task is gone. Finish normally.
+        }
+    }
 
     /**
      * Reconciles this new player against whatever is already floating, and reports whether the
@@ -133,11 +159,13 @@ abstract class AmityPipHostActivity : AppCompatActivity(), AmityRoomPipControlle
 
     override fun finish() {
         disarmPipBeforeFinish()
+        returnToOriginTask()
         super.finish()
     }
 
     override fun finishAfterTransition() {
         disarmPipBeforeFinish()
+        returnToOriginTask()
         super.finishAfterTransition()
     }
 

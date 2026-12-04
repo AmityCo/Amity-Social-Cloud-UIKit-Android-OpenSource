@@ -86,13 +86,16 @@ class AmitySocialHomeCreateButtonGateTest {
         RxAndroidPlugins.reset()
     }
 
+    // [story] is the network's story setting. The story-manager permission is
+    // always granted, so every case also checks that the menu ignores it (PDT-6821).
     private fun permissions(story: Flowable<Boolean>, event: Flowable<Boolean>) {
-        val settings = mockk<AmitySocialSettings> {
-            every { getStorySettings().isAllowAllUserToCreateStory() } returns false
+        every { AmitySocialClient.getSettings() } returns story.map { allowed ->
+            mockk<AmitySocialSettings> {
+                every { getStorySettings().isAllowAllUserToCreateStory() } returns allowed
+            }
         }
-        every { AmitySocialClient.getSettings() } returns Flowable.just(settings)
         every { AmityCoreClient.hasPermission(AmityPermission.MANAGE_COMMUNITY_STORY) } returns
-            validator(story)
+            validator(Flowable.just(true))
         every { AmityCoreClient.hasPermission(AmityPermission.CREATE_EVENT) } returns
             validator(event)
     }
@@ -144,6 +147,17 @@ class AmitySocialHomeCreateButtonGateTest {
         composeTestRule.onNodeWithTag(storyRow, useUnmergedTree = true).assertExists()
         composeTestRule.onNodeWithTag(eventRow, useUnmergedTree = true).assertExists()
         composeTestRule.onNodeWithTag(postRow, useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `with the story setting off the menu hides Story for a story manager`() {
+        permissions(story = Flowable.just(false), event = Flowable.just(true))
+        render()
+
+        composeTestRule.onNodeWithTag(door).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(storyRow, useUnmergedTree = true).assertDoesNotExist()
+        composeTestRule.onNodeWithTag(postRow, useUnmergedTree = true).assertExists()
     }
 
     @Test

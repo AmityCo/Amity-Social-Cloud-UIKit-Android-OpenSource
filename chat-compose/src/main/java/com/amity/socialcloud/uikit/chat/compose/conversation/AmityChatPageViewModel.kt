@@ -99,6 +99,7 @@ class AmityChatPageViewModel(
 
     init {
         startReading()
+        markChannelAsRead()
         fetchMuteState()
     }
 
@@ -109,6 +110,17 @@ class AmityChatPageViewModel(
     fun startReading() {
         AmityChatClient.newSubChannelRepository()
             .startMessageReceiptSync(channelId)
+            .subscribeOn(Schedulers.io())
+            .subscribe({}, {})
+    }
+
+    // Opening the chat counts as reading all of it, even when the newest messages are not loaded
+    // yet, for example offline. The SDK sends the read when the network returns (PDT-7070).
+    fun markChannelAsRead() {
+        AmityChatClient.newChannelRepository()
+            .getChannel(channelId)
+            .firstOrError()
+            .flatMapCompletable { it.markAsRead() }
             .subscribeOn(Schedulers.io())
             .subscribe({}, {})
     }

@@ -11,7 +11,6 @@ import com.amity.socialcloud.sdk.model.core.permission.AmityPermission
 import com.amity.socialcloud.uikit.common.base.AmityBaseViewModel
 import com.amity.socialcloud.uikit.common.utils.isSignedIn
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers
-import io.reactivex.rxjava3.core.Flowable
 import io.reactivex.rxjava3.disposables.CompositeDisposable
 import io.reactivex.rxjava3.schedulers.Schedulers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,30 +30,18 @@ class AmityCreatePostMenuComponentViewModel : AmityBaseViewModel() {
     }
 
     private fun checkStoryPermissions() {
-        // Combine global setting and permission check
-        val globalSetting = AmitySocialClient.getSettings()
+        // Story shows only when the network allows all users to create stories,
+        // as on iOS. A story manager still creates stories from the community page.
+        AmitySocialClient.getSettings()
             .map { it.getStorySettings().isAllowAllUserToCreateStory() }
             .subscribeOn(Schedulers.io())
-
-        val globalPermission = AmityCoreClient.hasPermission(AmityPermission.MANAGE_COMMUNITY_STORY)
-            .atGlobal()
-            .check()
-            .subscribeOn(Schedulers.io())
-
-        disposables.add(
-            Flowable.combineLatest(
-                globalSetting,
-                globalPermission
-            ) { isGloballyAllowed, hasPermission ->
-                isGloballyAllowed || hasPermission
+            .observeOn(AndroidSchedulers.mainThread())
+            .doOnNext { shouldShow ->
+                _uiState.value = _uiState.value.copy(canCreateStory = shouldShow)
             }
-                .observeOn(AndroidSchedulers.mainThread())
-                .doOnNext { shouldShow ->
-                    _uiState.value = _uiState.value.copy(canCreateStory = shouldShow)
-                }
-                .doOnError { }
-                .subscribe()
-        )
+            .doOnError { }
+            .subscribe()
+            .let(disposables::add)
     }
 
     private fun checkEventPermissions() {

@@ -326,9 +326,19 @@ fun AmityPostMediaImageChildrenOne(
     val productTagCount = remember(postChild.getPostId(), postChild.getUpdatedAt()) {
         getProductTagCount(postChild)
     }
+    // One attachment is drawn like a carousel frame: the same 16:9, 1:1 or 4:5 class, with the
+    // photo cropped to fill. A clip keeps the 9:16 frame its caller passes in.
+    val frameRatio = rememberFrameAspectRatio(postChild)
+    val frameModifier = if (postChild.getData() is AmityPost.Data.CLIP) {
+        Modifier.fillMaxSize()
+    } else {
+        Modifier
+            .fillMaxWidth()
+            .aspectRatio(frameRatio)
+    }
 
     Box(
-        modifier = modifier.fillMaxSize()
+        modifier = modifier.then(frameModifier)
     ) {
 
         AmityPostImageView(

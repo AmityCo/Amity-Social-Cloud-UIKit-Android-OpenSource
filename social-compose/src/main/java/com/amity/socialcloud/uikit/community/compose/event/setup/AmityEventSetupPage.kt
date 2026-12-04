@@ -260,12 +260,14 @@ fun AmityEventSetupPage(
                         )
                     }
                     AmityEventType.VIRTUAL -> {
-                        // Check if it's a link (for external platform) or livestream
-                        if (!location.isNullOrBlank() && (location.startsWith("http://") || location.startsWith("https://"))) {
+                        // An event link is saved as externalUrl. Older events may keep it in location.
+                        val eventLink = event.getExternalUrl()?.takeIf { it.isNotBlank() }
+                            ?: location?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+                        if (!eventLink.isNullOrBlank()) {
                             AmityLocationData(
                                 eventType = AmityEventType.VIRTUAL,
                                 platform = EventPlatform.EXTERNAL_PLATFORM,
-                                eventLink = location
+                                eventLink = eventLink
                             )
                         } else {
                             // Default to livestream for virtual events
