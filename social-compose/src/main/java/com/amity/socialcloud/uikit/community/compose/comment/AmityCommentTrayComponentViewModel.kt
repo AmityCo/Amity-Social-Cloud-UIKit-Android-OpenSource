@@ -7,6 +7,7 @@ import com.amity.socialcloud.sdk.api.core.AmityCoreClient
 import com.amity.socialcloud.sdk.api.core.reaction.reference.AmityReactionReference
 import com.amity.socialcloud.sdk.api.social.AmitySocialClient
 import com.amity.socialcloud.sdk.api.social.comment.query.AmityCommentQuery
+import com.amity.socialcloud.sdk.api.social.comment.review.AmityCommentApprovalStatus
 import com.amity.socialcloud.sdk.helper.core.coroutines.asFlow
 import com.amity.socialcloud.sdk.model.core.error.AmityError
 import com.amity.socialcloud.sdk.helper.core.mention.AmityMentionMetadata
@@ -25,6 +26,7 @@ import com.amity.socialcloud.uikit.common.base.AmityBaseViewModel
 import com.amity.socialcloud.uikit.common.extionsions.extractUrls
 import com.amity.socialcloud.uikit.common.utils.AmityConstants
 import com.amity.socialcloud.uikit.community.compose.comment.query.AmityStoryCommentReplyLoader
+import com.amity.socialcloud.uikit.community.compose.story.view.AmityStoryCommentCountStore
 import com.ekoapp.ekosdk.internal.api.socket.request.FlagContentRequest
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers
 import io.reactivex.rxjava3.core.Completable
@@ -297,6 +299,9 @@ open class AmityCommentTrayComponentViewModel : AmityBaseViewModel() {
         }
     }
 
+    // The story whose comments this tray shows. Used to update the story comment count (PDT-8030).
+    private var storyIdForCount: String? = null
+
     fun setCommentTarget(comment: AmityComment?) {
         _commentTarget.value = comment
     }
@@ -306,10 +311,12 @@ open class AmityCommentTrayComponentViewModel : AmityBaseViewModel() {
         referenceType: AmityCommentReferenceType,
         communityId: String?,
         includeDeleted: Boolean = true
-    ): Flow<PagingData<AmityListItem>> =
-        AmityUIKitDataGate.paging(AmityUIKitFeature.COMMENT) {
+    ): Flow<PagingData<AmityListItem>> {
+        storyIdForCount = referenceId.takeIf { referenceType == AmityCommentReferenceType.STORY }
+        return AmityUIKitDataGate.paging(AmityUIKitFeature.COMMENT) {
             getCommentsUngated(referenceId, referenceType, communityId, includeDeleted)
         }
+    }
 
     private fun getCommentsUngated(
         referenceId: String,
@@ -405,6 +412,12 @@ open class AmityCommentTrayComponentViewModel : AmityBaseViewModel() {
             textCommentCreator.links(detectedLinks)
         }
 
+        val storyCountBaseline = if (referenceType == AmityCommentReferenceType.STORY) {
+            AmityStoryCommentCountStore.baselineFor(referenceId)
+        } else {
+            null
+        }
+
         val doSend = {
             textCommentCreator.build().send()
                 .subscribeOn(Schedulers.io())
@@ -418,6 +431,12 @@ open class AmityCommentTrayComponentViewModel : AmityBaseViewModel() {
                     }
                     _creatingReplyForParent.update { it - replyCommentId }
                     _replyLoading.update { it + (replyCommentId to false) }
+                }
+                // A comment held for review is not public yet, so it does not count.
+                if (storyCountBaseline != null &&
+                    createdComment.getApprovalStatus() != AmityCommentApprovalStatus.PENDING
+                ) {
+                    AmityStoryCommentCountStore.onCommentCountChanged(referenceId, storyCountBaseline, +1)
                 }
                 onSuccess(createdComment)
             }
@@ -578,11 +597,18 @@ open class AmityCommentTrayComponentViewModel : AmityBaseViewModel() {
         onSuccess: () -> Unit,
         onError: (Throwable) -> Unit,
     ) {
+        val storyId = storyIdForCount
+        val storyCountBaseline = storyId?.let { AmityStoryCommentCountStore.baselineFor(it) }
         AmitySocialClient.newCommentRepository()
             .softDeleteComment(commentId)
             .subscribeOn(Schedulers.io())
             .observeOn(AndroidSchedulers.mainThread())
-            .doOnComplete(onSuccess)
+            .doOnComplete {
+                if (storyId != null && storyCountBaseline != null) {
+                    AmityStoryCommentCountStore.onCommentCountChanged(storyId, storyCountBaseline, -1)
+                }
+                onSuccess()
+            }
             .doOnError(onError)
             .subscribe()
     }

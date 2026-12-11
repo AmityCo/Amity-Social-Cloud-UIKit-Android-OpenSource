@@ -2007,7 +2007,7 @@ private fun EventDetailsSection(
                             false -> DefaultAmitySocialStringProvider.getInstance().getString("amity_social_button_not_going")
                         },
                         style = AmityTheme.typography.body.copy(
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.SemiBold
                         ),
                         color = when (isGoing) {
                             null -> amityColorWhite

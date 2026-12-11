@@ -735,34 +735,29 @@ fun AmityPostComposerPage(
         }
     }
 
-    BackHandler {
-        if (isInEditMode) {
-            val hasTitleChanged = titleText.trim() != postTitle.trim()
-            val hasTextChanged = localPostText.trim() != postBodyText.trim()
-            val hasAttachmentsChanged =
-                hasAttachmentsChanged(originalAttachmentIds.value, selectedMediaFiles)
-            val hasEdited = hasTitleChanged || hasTextChanged || hasAttachmentsChanged
-            if (hasEdited) {
-                showDiscardPostDialog = true
-            } else {
-                context.closePageWithResult(Activity.RESULT_CANCELED)
-            }
-        } else if (isEditClipMode) {
-            val hasEdited = localPostText.trim() != postBodyText.trim()
-            if (hasEdited) {
-                showDiscardPostDialog = true
-            } else {
-                context.closePageWithResult(Activity.RESULT_CANCELED)
-            }
-        } else {
-            val hasInput = titleText.trim().isNotEmpty() || localPostText.trim()
-                .isNotEmpty() || selectedMediaFiles.isNotEmpty()
-            if (hasInput) {
-                showDiscardPostDialog = true
-            } else {
-                context.closePageWithResult(Activity.RESULT_CANCELED)
-            }
+    // X and Back use this one check, so they show the discard popup in the same cases (PDT-8034).
+    fun hasUnsavedChanges(): Boolean {
+        return when {
+            isInEditMode -> titleText.trim() != postTitle.trim() ||
+                    localPostText.trim() != postBodyText.trim() ||
+                    hasAttachmentsChanged(originalAttachmentIds.value, selectedMediaFiles)
+
+            isEditClipMode -> localPostText.trim() != postBodyText.trim()
+            else -> titleText.trim().isNotEmpty() || localPostText.trim().isNotEmpty() ||
+                    selectedMediaFiles.isNotEmpty()
         }
+    }
+
+    fun closeOrConfirmDiscard() {
+        if (hasUnsavedChanges()) {
+            showDiscardPostDialog = true
+        } else {
+            context.closePageWithResult(Activity.RESULT_CANCELED)
+        }
+    }
+
+    BackHandler {
+        closeOrConfirmDiscard()
     }
 
     AmityBasePage(
@@ -854,35 +849,7 @@ fun AmityPostComposerPage(
                             .size(18.dp)
                             .padding(2.dp)
                             .clickableWithoutRipple {
-                                if (isInEditMode) {
-                                    val hasTitleChanged = titleText.trim() != postTitle.trim()
-                                    val hasTextChanged = localPostText.trim() != postBodyText.trim()
-                                    val hasAttachmentsChanged =
-                                        post?.getChildren()?.size != selectedMediaFiles.size
-                                    val hasEdited =
-                                        hasTitleChanged || hasTextChanged || hasAttachmentsChanged
-                                    if (hasEdited) {
-                                        showDiscardPostDialog = true
-                                    } else {
-                                        context.closePageWithResult(Activity.RESULT_CANCELED)
-                                    }
-                                } else if (isEditClipMode) {
-                                    val hasEdited = localPostText != postBodyText
-                                    if (hasEdited) {
-                                        showDiscardPostDialog = true
-                                    } else {
-                                        context.closePageWithResult(Activity.RESULT_CANCELED)
-                                    }
-                                } else {
-                                    val hasInput =
-                                        titleText.trim().isNotEmpty() || localPostText.trim()
-                                            .isNotEmpty() || selectedMediaFiles.isNotEmpty()
-                                    if (hasInput) {
-                                        showDiscardPostDialog = true
-                                    } else {
-                                        context.closePageWithResult(Activity.RESULT_CANCELED)
-                                    }
-                                }
+                                closeOrConfirmDiscard()
                             }
                             .testTag(getAccessibilityId()),
                     )

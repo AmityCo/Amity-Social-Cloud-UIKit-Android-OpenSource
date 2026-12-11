@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.reactive.asFlow
 
 enum class SearchTab { CHATS, MESSAGES }
 
@@ -47,6 +48,17 @@ class AmitySearchChannelPageViewModel : AmityBaseViewModel() {
 
     private var searchJob: Job? = null
 
+    // One presenter per search. A new keyword or tab cancels it, so an old response cannot
+    // replace the new results (PDT-6753).
+    private var presenter: AmitySearchPagingPresenter<*>? = null
+
+    // A search message can arrive without its channel. These channels are loaded by ID,
+    // like the iOS search page (fetchChannelsForMessages).
+    private val messageChannels = mutableMapOf<String, AmityChannel>()
+    private val requestedChannelIds = mutableSetOf<String>()
+    private var lastMessages: List<AmityMessage> = emptyList()
+    private var lastMessageStatus: AmitySearchPagingPresenter.PagingStatus? = null
+
     init {
         fetchArchivedChannelIds()
     }
@@ -55,6 +67,8 @@ class AmitySearchChannelPageViewModel : AmityBaseViewModel() {
         _searchKeyword.value = keyword
         searchJob?.cancel()
         if (keyword.trim().length < 3) {
+            presenter?.cancel()
+            presenter = null
             _searchState.update { it.copy(query = keyword) }
             return
         }
@@ -68,6 +82,8 @@ class AmitySearchChannelPageViewModel : AmityBaseViewModel() {
 
     fun changeTab(tab: SearchTab) {
         if (_searchState.value.activeTab == tab) return
+        presenter?.cancel()
+        presenter = null
         _searchState.update {
             it.copy(
                 activeTab = tab,
@@ -89,14 +105,7 @@ class AmitySearchChannelPageViewModel : AmityBaseViewModel() {
     fun loadMore() {
         val state = _searchState.value
         if (state.isLoadingMore || state.isLoading || !state.hasNextPage) return
-        val token = state.nextPageToken ?: return
-        _searchState.update { it.copy(isLoadingMore = true) }
-        val query = state.lastValidSearchText
-        if (state.activeTab == SearchTab.CHATS) {
-            loadMoreChannels(query, token)
-        } else {
-            loadMoreMessages(query, token)
-        }
+        presenter?.loadMore()
     }
 
     fun archiveChannel(channelId: String,
@@ -155,6 +164,9 @@ class AmitySearchChannelPageViewModel : AmityBaseViewModel() {
     }
 
     private fun searchChannels(query: String) {
+        presenter?.cancel()
+        lastMessages = emptyList()
+        lastMessageStatus = null
         _searchState.update {
             it.copy(
                 isLoading = true,
@@ -167,111 +179,120 @@ class AmitySearchChannelPageViewModel : AmityBaseViewModel() {
                 hasNextPage = false,
             )
         }
-        if (_searchState.value.activeTab == SearchTab.CHATS) {
-            searchChatChannels(query, token = null, append = false)
+        presenter = if (_searchState.value.activeTab == SearchTab.CHATS) {
+            searchChatChannels(query)
         } else {
-            searchMessages(query, token = null, append = false)
+            searchMessages(query)
         }
     }
 
-    private fun searchChatChannels(query: String, token: String?, append: Boolean) {
-        AmityChatClient.newChannelRepository()
+    private fun searchChatChannels(query: String): AmitySearchPagingPresenter<AmityChannel> {
+        val pagingData = AmityChatClient.newChannelRepository()
             .searchChannels()
             .withQuery(query)
             .memberOnly(true)
             .types(listOf(AmityChannel.Type.CONVERSATION, AmityChannel.Type.COMMUNITY))
             .sortBy("lastActivity")
             .orderBy("desc")
-            .limit(20)
-            .also { if (token != null) it.token(token) }
+            .limit(PAGE_SIZE)
             .build()
-            .query()
+            .queryPagingData()
+            .asFlow()
+        return AmitySearchPagingPresenter(
+            scope = viewModelScope,
+            pagingData = pagingData,
+            sameItem = { a, b -> a.getChannelId() == b.getChannelId() },
+        ) { channels, status ->
+            val knownIds = _searchState.value.channelMembers.keys
+            _searchState.update { state ->
+                state.copy(
+                    channels = channels,
+                    isLoading = status.isLoading && channels.isEmpty(),
+                    isLoadingMore = status.isLoadingMore,
+                    hasNextPage = status.hasNextPage,
+                )
+            }
+            // The search response persists its `channelUsers` before emitting
+            // (ChannelQueryPersister), so members are readable from cache here.
+            fetchChannelMembers(channels.filter { it.getChannelId() !in knownIds })
+        }
+    }
+
+    private fun searchMessages(query: String): AmitySearchPagingPresenter<AmityMessage> {
+        val pagingData = AmityChatClient.newMessageRepository()
+            .searchMessages(query)
+            .limit(PAGE_SIZE)
+            .build()
+            .queryPagingData()
+            .asFlow()
+        return AmitySearchPagingPresenter(
+            scope = viewModelScope,
+            pagingData = pagingData,
+            sameItem = { a, b -> a.getMessageId() == b.getMessageId() },
+        ) { messages, status ->
+            lastMessages = messages
+            lastMessageStatus = status
+            publishMessages(query)
+        }
+    }
+
+    private fun publishMessages(query: String) {
+        val status = lastMessageStatus ?: return
+        val filteredMessages = lastMessages.filter { message ->
+            val text = (message.getData() as? AmityMessage.Data.TEXT)?.getText()
+                ?: return@filter false
+            text.contains(query, ignoreCase = true)
+        }
+        // Keep each message with its own channel. A message whose channel is not loaded yet
+        // waits until fetchMissingChannels() returns.
+        val results = filteredMessages.mapNotNull { message ->
+            val channel = message.getChannel() ?: messageChannels[message.getChannelId()]
+            channel?.let { it to message }
+        }
+        fetchMissingChannels(query, filteredMessages)
+        val currentUserId = AmityCoreClient.getUserId()
+        val memberMap = filteredMessages
+            .filter { it.getChannel()?.getChannelType() == AmityChannel.Type.CONVERSATION }
+            .associate { msg ->
+                val otherMember = msg.getChannelMembers()
+                    .firstOrNull { it.getUserId() != currentUserId }
+                msg.getChannelId() to otherMember
+            }
+        _searchState.update { state ->
+            state.copy(
+                messages = results.map { it.second },
+                indexToMessageMap = results.mapIndexed { i, pair -> i to pair.second }.toMap(),
+                channels = results.map { it.first },
+                channelMembers = state.channelMembers + memberMap,
+                isLoading = status.isLoading && results.isEmpty(),
+                isLoadingMore = status.isLoadingMore,
+                hasNextPage = status.hasNextPage,
+            )
+        }
+    }
+
+    private fun fetchMissingChannels(query: String, messages: List<AmityMessage>) {
+        val missingIds = messages
+            .filter { it.getChannel() == null }
+            .map { it.getChannelId() }
+            .filter { it !in messageChannels && it !in requestedChannelIds }
+            .distinct()
+        if (missingIds.isEmpty()) return
+        requestedChannelIds += missingIds
+        AmityChatClient.newChannelRepository()
+            .getChannels(missingIds)
+            .firstElement()
             .subscribeOn(Schedulers.io())
             .observeOn(AndroidSchedulers.mainThread())
             .subscribe({ channels ->
-                if (isStaleResponse(query, append)) return@subscribe
-                val nextToken = if (channels.size >= PAGE_SIZE) deriveNextToken(token, channels.size) else null
-                _searchState.update { state ->
-                    val updatedChannels = if (append) state.channels + channels else channels
-                    state.copy(
-                        channels = updatedChannels,
-                        isLoading = false,
-                        isLoadingMore = false,
-                        nextPageToken = nextToken,
-                        hasNextPage = nextToken != null,
-                    )
-                }
-                // The search response persists its `channelUsers` before emitting
-                // (ChannelQueryPersister), so members are readable from cache here.
-                fetchChannelMembers(channels)
-            }, {
-                if (isStaleResponse(query, append)) return@subscribe
-                _searchState.update { it.copy(isLoading = false, isLoadingMore = false) }
-            })
-    }
-
-    private fun searchMessages(query: String, token: String?, append: Boolean) {
-        AmityChatClient.newMessageRepository()
-            .searchMessages(query)
-            .also { if (token != null) it.token(token) }
-            .build()
-            .query()
-            .subscribeOn(Schedulers.io())
-            .observeOn(AndroidSchedulers.mainThread())
-            .subscribe({ messages ->
-                if (isStaleResponse(query, append)) return@subscribe
-                val nextToken = if (messages.size >= PAGE_SIZE) deriveNextToken(token, messages.size) else null
-                val filteredMessages = messages.filter { message ->
-                    val text = (message.getData() as? AmityMessage.Data.TEXT)?.getText()
-                        ?: return@filter false
-                    text.contains(query, ignoreCase = true)
-                }
-                val offset = if (append) _searchState.value.messages.size else 0
-                val indexToMessageMap = filteredMessages.mapIndexed { i, msg -> (i + offset) to msg }.toMap()
-                val orderedChannels = filteredMessages.mapNotNull { it.getChannel() }
-                val currentUserId = AmityCoreClient.getUserId()
-                val memberMap = filteredMessages
-                    .filter { it.getChannel()?.getChannelType() == AmityChannel.Type.CONVERSATION }
-                    .associate { msg ->
-                        val otherMember = msg.getChannelMembers()
-                            .firstOrNull { it.getUserId() != currentUserId }
-                        msg.getChannelId() to otherMember
-                    }
-
-                _searchState.update { state ->
-                    val updatedMessages = if (append) state.messages + filteredMessages else filteredMessages
-                    val updatedMap = if (append) state.indexToMessageMap + indexToMessageMap else indexToMessageMap
-                    val updatedChannels = if (append) state.channels + orderedChannels else orderedChannels
-                    val updatedMembers = if (append) state.channelMembers + memberMap else memberMap
-                    state.copy(
-                        messages = updatedMessages,
-                        indexToMessageMap = updatedMap,
-                        channels = updatedChannels,
-                        channelMembers = updatedMembers,
-                        isLoading = false,
-                        isLoadingMore = false,
-                        nextPageToken = nextToken,
-                        hasNextPage = nextToken != null,
-                    )
+                channels.forEach { messageChannels[it.getChannelId()] = it }
+                if (query == _searchState.value.lastValidSearchText) {
+                    publishMessages(query)
+                    fetchChannelMembers(channels.filter { it.getChannelType() == AmityChannel.Type.CONVERSATION })
                 }
             }, {
-                if (isStaleResponse(query, append)) return@subscribe
-                _searchState.update { it.copy(isLoading = false, isLoadingMore = false) }
+                requestedChannelIds -= missingIds.toSet()
             })
-    }
-
-    // A response for an older keyword can arrive after a new keyword is typed. It must not replace
-    // the loading state of the new search (PDT-6753).
-    private fun isStaleResponse(query: String, append: Boolean): Boolean {
-        return !append && query != _searchKeyword.value.trim()
-    }
-
-    private fun loadMoreChannels(query: String, token: String) {
-        searchChatChannels(query, token = token, append = true)
-    }
-
-    private fun loadMoreMessages(query: String, token: String) {
-        searchMessages(query, token = token, append = true)
     }
 
     private fun fetchChannelMembers(channels: List<AmityChannel>) {
@@ -300,16 +321,6 @@ class AmitySearchChannelPageViewModel : AmityBaseViewModel() {
                         }
                     })
             }
-    }
-
-    // The SDK Single returns all results up to `limit`; we use a fixed page size and
-    // derive pagination by checking if a full page was returned.
-    private fun deriveNextToken(currentToken: String?, resultSize: Int): String? {
-        return if (resultSize >= PAGE_SIZE) {
-            // Use offset-based token: encode the next offset as a string
-            val currentOffset = currentToken?.toIntOrNull() ?: 0
-            (currentOffset + PAGE_SIZE).toString()
-        } else null
     }
 
     companion object {

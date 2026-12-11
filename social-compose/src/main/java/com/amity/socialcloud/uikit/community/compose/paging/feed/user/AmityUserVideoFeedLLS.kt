@@ -220,8 +220,7 @@ fun LazyListScope.amityUserVideoFeedLLS(
                     }
 
                     AmityVideoFeedContainer(
-                        availablePostIds = debouncedAvailablePostIds,
-                        showMenuButton = false
+                        availablePostIds = debouncedAvailablePostIds
                     ) { openDialog ->
                         AmityUserVideoFeedContent(
                             modifier = modifier,

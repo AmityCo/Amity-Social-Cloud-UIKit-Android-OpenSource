@@ -28,6 +28,7 @@ import com.amity.socialcloud.sdk.model.core.error.AmityException
 import com.amity.socialcloud.sdk.model.core.flag.AmityContentFlagReason
 import com.amity.socialcloud.sdk.model.core.permission.AmityPermission
 import com.amity.socialcloud.sdk.model.core.search.AmitySearchUserBy
+import com.amity.socialcloud.uikit.chat.compose.conversation.resendFailureMessage
 import com.amity.socialcloud.uikit.chat.compose.live.mention.AmityMentionSuggestion
 import com.amity.socialcloud.uikit.common.base.AmityBaseViewModel
 import com.amity.socialcloud.uikit.common.eventbus.AmityUIKitSnackbar
@@ -370,7 +371,7 @@ class AmityGroupChatPageViewModel(
                     )
                     .subscribeOn(Schedulers.io())
                     .observeOn(AndroidSchedulers.mainThread())
-                    .subscribe({}, { handleResendError(it) })
+                    .subscribe({}, { handleResendError(it, showSendFailure = true) })
             }
             is AmityMessage.Data.IMAGE -> {
                 val uri = data.getImage()?.getUri()
@@ -412,12 +413,14 @@ class AmityGroupChatPageViewModel(
         }
     }
 
-    private fun handleResendError(error: Throwable) {
+    private fun handleResendError(error: Throwable, showSendFailure: Boolean = false) {
         if (error is AmityException && error.code == AmityError.ITEM_NOT_FOUND.code) {
             AmityUIKitSnackbar.publishSnackbarErrorMessage(
                 message = DefaultAmityChatStringProvider.getInstance()
                     .getString("chat.toast.reply.parent.deleted")
             )
+        } else if (showSendFailure) {
+            AmityUIKitSnackbar.publishSnackbarErrorMessage(message = resendFailureMessage(error))
         }
     }
 

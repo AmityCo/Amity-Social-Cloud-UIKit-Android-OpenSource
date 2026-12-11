@@ -483,6 +483,12 @@ fun AmityUserProfilePage(
                                         videoPosts = videoPosts,
                                         postListState = videoPostListState,
                                         isBlockedByMe = isBlockedByMe,
+                                        onViewPost = { postId, _ ->
+                                            behavior.goToPostDetailPage(
+                                                context = context,
+                                                postId = postId,
+                                            )
+                                        }
                                     )
                                 }
 

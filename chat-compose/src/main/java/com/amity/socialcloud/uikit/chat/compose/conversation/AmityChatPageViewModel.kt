@@ -273,7 +273,7 @@ class AmityChatPageViewModel(
                     )
                     .subscribeOn(Schedulers.io())
                     .observeOn(AndroidSchedulers.mainThread())
-                    .subscribe({}, { handleResendError(it, onError) })
+                    .subscribe({}, { handleResendError(it, onError, showSendFailure = true) })
             }
             is AmityMessage.Data.IMAGE -> {
                 val uri = data.getImage()?.getUri()
@@ -315,12 +315,18 @@ class AmityChatPageViewModel(
         }
     }
 
-    private fun handleResendError(error: Throwable, onError: (AmityException) -> Unit) {
+    private fun handleResendError(
+        error: Throwable,
+        onError: (AmityException) -> Unit,
+        showSendFailure: Boolean = false,
+    ) {
         if (error is AmityException && error.code == AmityError.ITEM_NOT_FOUND.code) {
             AmityUIKitSnackbar.publishSnackbarErrorMessage(
                 message = DefaultAmityChatStringProvider.getInstance()
                     .getString("chat.toast.reply.parent.deleted")
             )
+        } else if (showSendFailure) {
+            AmityUIKitSnackbar.publishSnackbarErrorMessage(message = resendFailureMessage(error))
         }
         if (error is AmityException) {
             onError(error)
@@ -609,4 +615,15 @@ class AmityChatPageViewModel(
             .doOnError { onError(it) }
             .subscribe()
     }
+}
+
+// The text shown when a resent message fails again. It matches the composer for banned words
+// and links. Other errors, for example a block, show the general message, as iOS does (PDT-7988).
+internal fun resendFailureMessage(error: Throwable): String {
+    val key = when ((error as? AmityException)?.code?.let { AmityError.from(it) }) {
+        AmityError.BAN_WORD_FOUND -> "chat.toast.banned.word"
+        AmityError.LINK_NOT_ALLOWED -> "chat.toast.link.not.allow"
+        else -> "chat.message.failed.to.send"
+    }
+    return DefaultAmityChatStringProvider.getInstance().getString(key)
 }

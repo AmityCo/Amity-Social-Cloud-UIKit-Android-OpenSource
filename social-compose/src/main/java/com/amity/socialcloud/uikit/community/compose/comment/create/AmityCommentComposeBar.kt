@@ -56,6 +56,9 @@ fun AmityCommentComposerBar(
     replyComment: AmityComment? = null,
     replyCommentId: String? = null,
     shouldFocusKeyboard: Boolean = false,
+    // Increase it to focus the input and open the keyboard again, for example when the user
+    // taps Comment on the post detail page (PDT-7985).
+    focusRequestKey: Int = 0,
     onError: () -> Unit = {},
     onClose: () -> Unit,
 ) {
@@ -82,6 +85,15 @@ fun AmityCommentComposerBar(
 
     var lastReplyCommentId by remember { mutableStateOf<String?>(null) }
     var replyAutoFocus by remember { mutableStateOf(shouldFocusKeyboard) }
+
+    // The input can already have focus with the keyboard closed. requestFocus() then does not
+    // open the keyboard, so open it here.
+    LaunchedEffect(focusRequestKey) {
+        if (focusRequestKey > 0) {
+            delay(150)
+            keyboardController?.show()
+        }
+    }
 
     LaunchedEffect(replyComment) {
         val isNewReply = replyComment != null
@@ -182,8 +194,8 @@ fun AmityCommentComposerBar(
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                 backgroundColor = Color.Transparent,
                 shouldClearText = shouldClearText,
-                autoFocus = replyAutoFocus || shouldFocusKeyboard,
-                focusTrigger = lastReplyCommentId,
+                autoFocus = replyAutoFocus || shouldFocusKeyboard || focusRequestKey > 0,
+                focusTrigger = lastReplyCommentId to focusRequestKey,
                 enableUrlHighlighting = true,
                 urlColor = AmityTheme.colors.primary,
                 onValueChange = {

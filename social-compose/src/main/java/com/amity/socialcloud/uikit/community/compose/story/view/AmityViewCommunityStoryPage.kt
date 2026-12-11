@@ -327,6 +327,38 @@ fun AmityViewCommunityStoryPage(
 
     val dialogState by viewModel.dialogUIState.collectAsState()
 
+    // PDT-8030: the SDK does not update the story comment count after a new comment.
+    // The bottom row shows the local count from AmityStoryCommentCountStore, and the list is
+    // fetched again from the server when the comment sheet closes.
+    val storyCommentCounts by AmityStoryCommentCountStore.entries.collectAsState()
+    val sheetUIState by viewModel.sheetUIState.collectAsState()
+    var commentTrayStoryId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(sheetUIState) {
+        when (val state = sheetUIState) {
+            is AmityStoryModalSheetUIState.OpenCommentTraySheet -> commentTrayStoryId = state.storyId
+            AmityStoryModalSheetUIState.CloseSheet -> {
+                val closedStoryId = commentTrayStoryId
+                commentTrayStoryId = null
+                val isThisTarget = closedStoryId != null && stories.itemSnapshotList.items.any {
+                    (it as? AmityListItem.StoryItem)?.story?.getStoryId() == closedStoryId
+                }
+                if (isThisTarget) {
+                    stories.refresh()
+                }
+            }
+            else -> {}
+        }
+    }
+    DisposableEffect(targetId) {
+        onDispose {
+            AmityStoryCommentCountStore.clear(
+                stories.itemSnapshotList.items.mapNotNull {
+                    (it as? AmityListItem.StoryItem)?.story?.getStoryId()
+                }
+            )
+        }
+    }
+
     AmityBasePage(pageId = "story_page") {
         Box(
             modifier = modifier
@@ -401,6 +433,11 @@ fun AmityViewCommunityStoryPage(
                                 }
                             )
 
+                            val sdkCommentCount = story.getCommentCount()
+                            LaunchedEffect(story.getStoryId(), sdkCommentCount) {
+                                AmityStoryCommentCountStore.onSdkCount(story.getStoryId(), sdkCommentCount)
+                            }
+
                             AmityStoryBottomRow(
                                 modifier = modifier,
                                 pageScope = getPageScope(),
@@ -409,7 +446,11 @@ fun AmityViewCommunityStoryPage(
                                 target = story.getTarget(),
                                 state = story.getState(),
                                 reachCount = story.getReach(),
-                                commentCount = story.getCommentCount(),
+                                commentCount = AmityStoryCommentCountStore.displayCount(
+                                    storyCommentCounts,
+                                    story.getStoryId(),
+                                    sdkCommentCount,
+                                ),
                                 reactionCount = story.getReactionCount(),
                                 isReactedByMe = story.getMyReactions().isNotEmpty(),
                                 isCreatedByMe = story.getCreatorId() == AmityCoreClient.getUserId(),

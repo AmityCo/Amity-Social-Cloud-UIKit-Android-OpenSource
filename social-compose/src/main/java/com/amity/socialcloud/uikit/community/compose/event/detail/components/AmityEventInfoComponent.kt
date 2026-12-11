@@ -71,10 +71,9 @@ private fun CopyButton(
             painter = painterResource(CommonR.drawable.amity_ic_event_copy_badge),
             contentDescription = "Copy",
             tint = AmityTheme.colors.secondary,
-            modifier = Modifier
-                .size(20.dp)
-                .padding(end = 8.dp)
+            modifier = Modifier.size(width = 14.dp, height = 16.dp)
         )
+        Spacer(modifier = Modifier.width(8.dp))
         Text(
             text = amitySocialString("amity_social_button_copy"),
             style = AmityTheme.typography.body.copy(

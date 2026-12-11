@@ -200,6 +200,7 @@ fun AmityPostDetailPage(
     }
 
     val isKeyboardOpen by isKeyboardVisible()
+    var commentFocusKey by remember { mutableIntStateOf(0) }
     val keyboardHeight by getKeyboardHeight()
     val systemBarPadding = WindowInsets.systemBars.asPaddingValues().calculateBottomPadding()
 
@@ -377,6 +378,8 @@ fun AmityPostDetailPage(
                                         isEventHost = isEventHost,
                                         eventHostId = eventHostId,
                                         isNonMemberOfCommunity = isNotMember,
+                                        // On this page only the Comment button calls onTapAction.
+                                        onTapAction = { commentFocusKey++ },
                                     )
                                     HorizontalDivider(
                                         color = AmityTheme.colors.baseShade4,
@@ -436,6 +439,7 @@ fun AmityPostDetailPage(
                             referenceId = id,
                             referenceType = AmityCommentReferenceType.POST,
                             shouldFocusKeyboard = replyToCommentId != null || autoFocusCommentInput,
+                            focusRequestKey = commentFocusKey,
                             currentUser = currentUser,
                             replyComment = replyContext?.first,
                             replyCommentId = replyContext?.second

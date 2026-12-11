@@ -495,10 +495,12 @@ private fun ComposerContent(
                                             when (AmityError.from(exception.code)) {
                                                 AmityError.BAN_WORD_FOUND -> bannedWordErrorMessage
                                                 AmityError.LINK_NOT_ALLOWED -> linkNotAllowedErrorMessage
-                                                else -> exception.message ?: generalErrorMessage
+                                                // PDT-8053: never show the server sentence. For a blocked user it says
+                                                // they are blocked. Use the generic message, like iOS (PDT-8054).
+                                                else -> generalErrorMessage
                                             }
                                         } else {
-                                            exception.message ?: generalErrorMessage
+                                            generalErrorMessage
                                         }
                                         AmityUIKitSnackbar.publishSnackbarErrorMessage(errorMessage)
                                     },

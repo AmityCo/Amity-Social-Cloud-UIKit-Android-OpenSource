@@ -60,7 +60,9 @@ fun AmitySearchMessageResults(
                 totalItems > 0 && lastVisible >= totalItems - 3
             }
         }
-        LaunchedEffect(shouldLoadMore) {
+        // Keyed on the result count too: when a page adds only a few rows, the list can still be
+        // near the bottom, so the next page must load without another scroll (PDT-7995).
+        LaunchedEffect(shouldLoadMore, results.size) {
             if (shouldLoadMore) onLoadMore()
         }
     }

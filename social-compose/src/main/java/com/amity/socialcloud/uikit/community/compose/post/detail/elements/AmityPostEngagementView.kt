@@ -57,7 +57,6 @@ import com.amity.socialcloud.sdk.api.core.AmityCoreClient
 import com.amity.socialcloud.sdk.model.core.reaction.AmityReactionReferenceType
 import com.amity.socialcloud.sdk.model.social.post.AmityPost
 import com.amity.socialcloud.uikit.common.common.isNotEmptyOrBlank
-import com.amity.socialcloud.uikit.common.common.readableNumber
 import com.amity.socialcloud.uikit.common.config.AmityUIKitConfigController
 import com.amity.socialcloud.uikit.common.localization.amitySocialReactionDisplayName
 import com.amity.socialcloud.uikit.common.model.AmitySocialReactions
@@ -529,8 +528,7 @@ fun AmityPostEngagementView(
                                 .testTag(getAccessibilityId())
                         )
                         Text(
-                            text = if (isPostDetailPage) amitySocialConfigString("amity_social_button_post_content_comment_button")
-                            else post.getCommentCount().readableNumber(),
+                            text = amitySocialConfigString("amity_social_button_post_content_comment_button"),
                             style = AmityTheme.typography.bodyLegacy.copy(
                                 fontWeight = FontWeight.SemiBold,
                                 color = AmityTheme.colors.baseShade2
