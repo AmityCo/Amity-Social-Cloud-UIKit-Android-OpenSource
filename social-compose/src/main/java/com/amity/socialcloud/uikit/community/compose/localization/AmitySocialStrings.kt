@@ -1141,6 +1141,7 @@ object AmitySocialStrings {
         "amity_social_status_event_info_stream_status_upcoming_live" to R.string.amity_social_status_event_info_stream_status_upcoming_live,
         "amity_social_toast_poll_post_unavailable_toast" to R.string.amity_social_toast_poll_post_unavailable_toast,
         "amity_social_toast_post_unavailable_toast_message" to R.string.amity_social_toast_post_unavailable_toast_message,
+        "amity_social_toast_story_unavailable_toast_message" to R.string.amity_social_toast_story_unavailable_toast_message,
 
         // Cross-platform gap keys — Group B batch (28 Android keys)
         "amity_social_label_no_community_yet_2" to R.string.amity_social_label_no_community_yet_2,

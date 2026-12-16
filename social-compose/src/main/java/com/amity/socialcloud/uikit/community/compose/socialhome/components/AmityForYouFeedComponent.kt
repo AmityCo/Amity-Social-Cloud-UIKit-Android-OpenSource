@@ -1,5 +1,7 @@
 package com.amity.socialcloud.uikit.community.compose.socialhome.components
 
+import com.amity.socialcloud.uikit.community.compose.story.target.global.AmityStoryGlobalTabViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -80,6 +82,9 @@ import com.amity.socialcloud.uikit.community.compose.post.autoplay.AmityFeedAuto
  * - On [AmityForYouFeedDisabledError] surfaced via LoadState.Error, invokes
  *   [onFeatureDisabled] so the parent page can drop the tab (REQ-023).
  */
+// How long the story refresh signal stays on. The story tab reloads when it turns on.
+private const val STORY_REFRESH_SIGNAL_MS = 300L
+
 @Composable
 fun AmityForYouFeedComponent(
     modifier: Modifier = Modifier,
@@ -227,10 +232,32 @@ fun AmityForYouFeedComponent(
 
     var refreshKey by remember { mutableIntStateOf(0) }
 
+    // PDT-8055: the story row has its own refresh signal. The shared isGlobalFeedRefreshing flag
+    // also reloads the news feed posts, and For You must not refetch its posts (REQ-005).
+    val storyRefreshEvent = remember { MutableStateFlow(false) }
+    val refreshStories: () -> Unit = {
+        scope.launch {
+            storyRefreshEvent.value = true
+            delay(STORY_REFRESH_SIGNAL_MS)
+            storyRefreshEvent.value = false
+        }
+    }
+    // A social home refresh (isGlobalFeedRefreshing) still reloads the story row, as before.
+    LaunchedEffect(isRefreshing) {
+        if (isRefreshing) refreshStories()
+    }
+
     // REQ-005: keep the ranked cursor, but refresh the independent pinned source.
+    // The pull also reloads the story row (PDT-8055). The ranked posts are not refetched.
+    // A pull starts only at the top of the list. While the story row reloads, the list can keep its
+    // position on the first post, which leaves the row above the screen. After the reload, go back
+    // to the top, like AmityNewsFeedComponent does.
+    var shouldScrollToTopAfterStories by remember { mutableStateOf(false) }
     val onRefresh: () -> Unit = {
         refreshKey++
         scope.launch { viewModel.refreshGlobalPinnedPosts() }
+        shouldScrollToTopAfterStories = true
+        refreshStories()
     }
 
     AmityBaseComponent(
@@ -266,9 +293,20 @@ fun AmityForYouFeedComponent(
                         ) {
                             AmityStoryTabComponent(
                                 type = AmityStoryTabComponentType.GlobalFeed(
-                                    refreshEventFlow = viewModel.isGlobalFeedRefreshing,
+                                    refreshEventFlow = storyRefreshEvent,
                                     onStateChanged = {
                                         viewModel.setStoryTabState(it)
+                                        if (shouldScrollToTopAfterStories &&
+                                            it != AmityStoryGlobalTabViewModel.TargetListState.LOADING
+                                        ) {
+                                            shouldScrollToTopAfterStories = false
+                                            scope.launch {
+                                                delay(100)
+                                                if (lazyListState.firstVisibleItemIndex != 0) {
+                                                    lazyListState.scrollToItem(0)
+                                                }
+                                            }
+                                        }
                                     }
                                 )
                             )

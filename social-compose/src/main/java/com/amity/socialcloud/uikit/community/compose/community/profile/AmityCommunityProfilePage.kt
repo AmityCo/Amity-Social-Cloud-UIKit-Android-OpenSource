@@ -439,6 +439,7 @@ fun AmityCommunityProfilePage(
                                         pageScope = getPageScope(),
                                         community = community!!,
                                         style = AmityCommunityHeaderStyle.EXPANDED,
+                                        refreshKey = refreshKey,
                                     )
                                 }
                             }

@@ -46,6 +46,8 @@ fun AmityCommunityHeaderComponent(
 	pageScope: AmityComposePageScope? = null,
 	community: AmityCommunity,
 	style: AmityCommunityHeaderStyle = AmityCommunityHeaderStyle.EXPANDED,
+	// Increase it to reload the story ring and the pending requests, for example on pull-to-refresh.
+	refreshKey: Int = 0,
 ) {
 	val viewModelStoreOwner = checkNotNull(LocalViewModelStoreOwner.current) {
 		"No ViewModelStoreOwner was provided via LocalViewModelStoreOwner"
@@ -132,6 +134,7 @@ fun AmityCommunityHeaderComponent(
 						AmityStoryTabComponent(
 							type = AmityStoryTabComponentType.CommunityFeed(
 								communityId = community.getCommunityId(),
+								refreshKey = refreshKey,
 							)
 						)
 					}
@@ -139,7 +142,8 @@ fun AmityCommunityHeaderComponent(
 						AmityCommunityPendingPost(
 							pageScope = pageScope,
 							componentScope = getComponentScope(),
-							community = community
+							community = community,
+							refreshKey = refreshKey,
 						)
 					}
 				}

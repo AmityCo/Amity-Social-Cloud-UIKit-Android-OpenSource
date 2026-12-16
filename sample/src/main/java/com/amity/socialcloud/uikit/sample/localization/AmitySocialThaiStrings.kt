@@ -2132,6 +2132,7 @@ object AmitySocialThaiStrings {
         "amity_social_toast_poll_post_unavailable_toast" to "โพสต์นี้ไม่มีให้บริการอีกต่อไป",
         "amity_social_toast_post_sent_for_review" to "ส่งโพสต์เพื่อตรวจสอบแล้ว",
         "amity_social_toast_post_unavailable_toast_message" to "โพสต์นี้ไม่มีให้บริการอีกต่อไป",
+        "amity_social_toast_story_unavailable_toast_message" to "สตอรี่นี้ไม่มีให้บริการอีกต่อไป",
         "amity_social_toast_remove_co_host_failed_toast" to "ไม่สามารถลบผู้ร่วมดำเนินรายการได้",
         "amity_social_toast_report_reason_success_toast_message" to "รายงาน %s แล้ว",
         "amity_social_toast_setting_close_success" to "ปิดชุมชนสำเร็จ!",

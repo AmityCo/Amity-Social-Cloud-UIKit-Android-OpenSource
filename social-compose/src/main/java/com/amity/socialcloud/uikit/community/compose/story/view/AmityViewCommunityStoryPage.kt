@@ -1,5 +1,7 @@
 package com.amity.socialcloud.uikit.community.compose.story.view
 
+import com.amity.socialcloud.uikit.community.compose.story.view.components.AmityStorySkeletonState
+import androidx.paging.LoadState
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -194,6 +196,27 @@ fun AmityViewCommunityStoryPage(
 
     var isAudioMuted by remember { mutableStateOf(false) }
     var shouldShowLoading by remember { mutableStateOf(false) }
+
+    // PDT-8055: a story that was deleted or expired after the ring loaded comes back as an empty
+    // list. Without this check the empty list counts as loading, so the spinner never stops.
+    // The local list can finish empty before the server refresh starts, so wait until the server
+    // refresh has started and finished. Without a remote mediator, use the local refresh.
+    var hasMediatorStarted by remember(targetId) { mutableStateOf(false) }
+    var hasSourceStarted by remember(targetId) { mutableStateOf(false) }
+    val sourceRefreshState = stories.loadState.source.refresh
+    val mediatorRefreshState = stories.loadState.mediator?.refresh
+    LaunchedEffect(sourceRefreshState, mediatorRefreshState) {
+        if (sourceRefreshState is LoadState.Loading) hasSourceStarted = true
+        if (mediatorRefreshState is LoadState.Loading) hasMediatorStarted = true
+    }
+    val hasRefreshFinished = if (stories.loadState.mediator == null) {
+        hasSourceStarted && sourceRefreshState is LoadState.NotLoading
+    } else {
+        hasMediatorStarted &&
+                mediatorRefreshState is LoadState.NotLoading &&
+                sourceRefreshState is LoadState.NotLoading
+    }
+    val isStoryUnavailable = hasRefreshFinished && stories.itemCount == 0
     var isMovedToUnseenStory by remember { mutableStateOf(false) }
     val isVideoPlaybackReady by AmityStoryVideoPlayerHelper.isVideoPlaybackReady.collectAsState()
 
@@ -360,6 +383,14 @@ fun AmityViewCommunityStoryPage(
     }
 
     AmityBasePage(pageId = "story_page") {
+        val storyUnavailableMessage = DefaultAmitySocialStringProvider.getInstance()
+            .getString("amity_social_toast_story_unavailable_toast_message")
+        LaunchedEffect(isStoryUnavailable, isTargetVisible) {
+            if (isStoryUnavailable && isTargetVisible) {
+                getPageScope().showErrorSnackbar(storyUnavailableMessage)
+            }
+        }
+
         Box(
             modifier = modifier
                 .fillMaxSize()
@@ -496,7 +527,12 @@ fun AmityViewCommunityStoryPage(
                 }
             }
 
-            AmityStoryHeaderRow(
+            if (isStoryUnavailable) {
+                AmityStorySkeletonState(
+                    pageScope = getPageScope(),
+                    onCloseClicked = { context.closePage() },
+                )
+            } else AmityStoryHeaderRow(
                 pageScope = getPageScope(),
                 story = currentStory,
                 ad = currentAd,
@@ -552,7 +588,7 @@ fun AmityViewCommunityStoryPage(
                 }
             }
 
-            if (shouldShowLoading || !isMovedToUnseenStory) {
+            if (!isStoryUnavailable && (shouldShowLoading || !isMovedToUnseenStory)) {
                 Box(
                     modifier = modifier
                         .fillMaxSize()

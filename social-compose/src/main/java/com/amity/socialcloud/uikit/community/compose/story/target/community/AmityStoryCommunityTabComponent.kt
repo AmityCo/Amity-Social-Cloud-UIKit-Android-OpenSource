@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -40,6 +41,7 @@ import kotlinx.coroutines.flow.map
 fun AmityStoryCommunityTabComponent(
     modifier: Modifier = Modifier,
     communityId: String,
+    refreshKey: Int = 0,
 ) {
     val context = LocalContext.current
     val behavior by lazy {
@@ -60,11 +62,17 @@ fun AmityStoryCommunityTabComponent(
         viewModel.getStories(communityId)
     }.collectAsLazyPagingItems()
 
+    LaunchedEffect(refreshKey) {
+        if (refreshKey > 0) stories.refresh()
+    }
+
     val target by remember(viewModel, communityId) {
         viewModel.observeStoryTarget(communityId)
     }.subscribeAsState(initial = null)
 
-    val livePosts by remember(viewModel, communityId) {
+    // Keyed on refreshKey: a new subscription fetches the live rooms again, so a live room that
+    // started or ended shows in the story row after pull-to-refresh (PDT-8055).
+    val livePosts by remember(viewModel, communityId, refreshKey) {
         viewModel.getLives(communityId)
     }.collectAsState(initial = emptyList())
 

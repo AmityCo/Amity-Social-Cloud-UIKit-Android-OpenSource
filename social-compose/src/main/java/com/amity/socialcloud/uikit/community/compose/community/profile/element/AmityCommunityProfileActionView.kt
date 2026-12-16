@@ -18,6 +18,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -97,6 +98,7 @@ fun AmityCommunityPendingPost(
     pageScope: AmityComposePageScope? = null,
     componentScope: AmityComposeComponentScope? = null,
     community: AmityCommunity,
+    refreshKey: Int = 0,
 ) {
     AmityBaseElement(
         pageScope = pageScope,
@@ -141,6 +143,13 @@ fun AmityCommunityPendingPost(
         val joinRequest = remember {
             community.getJoinRequests(AmityJoinRequestStatus.PENDING).asFlow()
         }.collectAsLazyPagingItems()
+
+        LaunchedEffect(refreshKey) {
+            if (refreshKey > 0) {
+                pendingPosts.refresh()
+                joinRequest.refresh()
+            }
+        }
 
         val pendingPostItemCount by remember(pendingPosts) {
             derivedStateOf { pendingPosts.itemCount }

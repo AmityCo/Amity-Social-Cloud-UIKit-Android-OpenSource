@@ -1,5 +1,13 @@
 package com.amity.socialcloud.uikit.community.compose.socialhome.components
 
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import androidx.paging.LoadState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,6 +32,10 @@ import com.amity.socialcloud.uikit.community.compose.socialhome.elements.AmityCo
 import com.amity.socialcloud.uikit.community.compose.socialhome.elements.AmityCreateCommunityCard
 import com.amity.socialcloud.uikit.community.compose.ui.shimmer.AmityCommunityListShimmer
 
+// The same indicator time as the community profile page (AmityCommunityProfilePage).
+private const val PULL_REFRESH_INDICATOR_DURATION_MS = 1500L
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AmityMyCommunitiesComponent(
     modifier: Modifier = Modifier,
@@ -42,6 +54,19 @@ fun AmityMyCommunitiesComponent(
 
     val communities = remember { viewModel.getMyCommunities() }.collectAsLazyPagingItems()
     val communityListState by viewModel.communityListState.collectAsState()
+
+    // PDT-8055: pull-to-refresh reloads the list, for example after the user joins or is added
+    // to a community on another device.
+    val scope = rememberCoroutineScope()
+    var isPullRefreshing by remember { mutableStateOf(false) }
+    val onRefresh: () -> Unit = {
+        communities.refresh()
+        isPullRefreshing = true
+        scope.launch {
+            delay(PULL_REFRESH_INDICATOR_DURATION_MS)
+            isPullRefreshing = false
+        }
+    }
     Column(modifier = modifier.fillMaxSize()) {
         AmityNewsFeedDivider()
         Spacer(modifier.height(8.dp))
@@ -49,11 +74,23 @@ fun AmityMyCommunitiesComponent(
             pageScope = pageScope,
             componentId = "my_communities"
         ) {
+            PullToRefreshBox(
+                isRefreshing = isPullRefreshing,
+                onRefresh = onRefresh,
+                modifier = modifier.fillMaxSize(),
+            ) {
             LazyColumn(
                 modifier = modifier.fillMaxSize()
             ) {
+                // Keep the loaded list on screen during a pull. Without this the refresh shows
+                // the shimmer in place of the list.
+                val refreshState = communities.loadState.refresh
                 AmitySocialHomePageViewModel.CommunityListState.from(
-                    loadState = communities.loadState.refresh,
+                    loadState = if (refreshState is LoadState.Loading && communities.itemCount > 0) {
+                        LoadState.NotLoading(endOfPaginationReached = false)
+                    } else {
+                        refreshState
+                    },
                     itemCount = communities.itemCount,
                 ).let(viewModel::setCommunityListState)
 
@@ -100,6 +137,7 @@ fun AmityMyCommunitiesComponent(
                     AmitySocialHomePageViewModel.CommunityListState.EMPTY -> {}
                     AmitySocialHomePageViewModel.CommunityListState.ERROR -> {}
                 }
+            }
             }
         }
     }

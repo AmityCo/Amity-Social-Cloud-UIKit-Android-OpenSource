@@ -1018,6 +1018,7 @@
     <string name="amity_social_toast_message_unreport_failed">This message failed to be unreported. Please try again.</string>
     <string name="amity_social_toast_pin_product_tag_failed">Failed to pin product tag. Please try again.</string>
     <string name="amity_social_toast_post_unavailable_toast_message">This post is no longer available.</string>
+    <string name="amity_social_toast_story_unavailable_toast_message">This story is no longer available</string>
     <string name="amity_social_toast_post_edit_generic_error_message">Failed to edit post. Please try again.</string>
     <string name="amity_social_toast_post_report_failed">Failed to report post. Please try again.</string>
     <string name="amity_social_toast_post_unreport_failed">Failed to unreport post. Please try again.</string>

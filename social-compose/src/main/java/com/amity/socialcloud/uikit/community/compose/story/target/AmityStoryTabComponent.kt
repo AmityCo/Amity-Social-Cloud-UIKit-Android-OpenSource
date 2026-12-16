@@ -15,6 +15,7 @@ fun AmityStoryTabComponent(
             AmityStoryCommunityTabComponent(
                 modifier = modifier,
                 communityId = type.communityId,
+                refreshKey = type.refreshKey,
             )
         }
 

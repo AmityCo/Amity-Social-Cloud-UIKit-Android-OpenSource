@@ -1,5 +1,9 @@
 package com.amity.socialcloud.uikit.community.compose.story.target.global
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.paging.LoadState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,10 +64,28 @@ fun AmityStoryGlobalTabComponent(
         viewModel.getLives()
     }
 
-    val targets = remember {
+    // PDT-8055: each refresh builds a new list instead of calling targets.refresh().
+    // The SDK's SMART query loads unseen targets and then seen targets, and its mediator does not
+    // reset after the seen step. A refresh on the same list therefore asks for seen targets only,
+    // so a new unseen story never shows and an unseen ring disappears. A new list gets a new
+    // mediator, which starts again from the unseen step.
+    var targetsGeneration by remember { mutableIntStateOf(0) }
+    val targets = remember(targetsGeneration) {
         viewModel.getTargets()
     }.collectAsLazyPagingItems()
     val livePosts by viewModel.livePosts.collectAsState()
+
+    // A new list reports "not loading, 0 items" before its server request starts. Reporting that
+    // as EMPTY hides the row for a moment. On For You the list then keeps its position on the
+    // first post, so the row stays scrolled out of view after it comes back. Report EMPTY only
+    // after this list's server refresh has started and finished.
+    var hasMediatorStarted by remember(targetsGeneration) { mutableStateOf(false) }
+    val mediatorRefreshState = targets.loadState.mediator?.refresh
+    LaunchedEffect(targetsGeneration, mediatorRefreshState) {
+        if (mediatorRefreshState is LoadState.Loading) hasMediatorStarted = true
+    }
+    val hasRefreshFinished = targets.loadState.mediator == null ||
+            (hasMediatorStarted && mediatorRefreshState is LoadState.NotLoading)
 
     val targetListState by viewModel.targetListState.collectAsState()
 
@@ -77,7 +99,7 @@ fun AmityStoryGlobalTabComponent(
 
     LaunchedEffect(isRefreshing) {
         if (isRefreshing) {
-            targets.refresh()
+            targetsGeneration++
             viewModel.getLives()
         }
     }
@@ -88,6 +110,12 @@ fun AmityStoryGlobalTabComponent(
             itemCount = targets.itemCount,
             livePostCount = livePosts.size
         ).let {
+            if (it == AmityStoryGlobalTabViewModel.TargetListState.EMPTY && !hasRefreshFinished) {
+                AmityStoryGlobalTabViewModel.TargetListState.LOADING
+            } else {
+                it
+            }
+        }.let {
             onStateChanged(it)
             viewModel.setTargetListState(it)
         }
